@@ -1,55 +1,50 @@
 package com.blue.test_manda
 
 import android.os.Bundle
-import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.Alignment.Companion
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import com.blue.test_manda.ui.theme.Test_MandaTheme
-import kotlin.math.log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -63,45 +58,138 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@Composable
-fun MandaScreen(modifier: Modifier = Modifier) {
-    val dampingRatio = 0.8f // 클수록 스프링 효과 감소
-    val stiffness = 1600f // 클수록 빨리 확대, 축소
+enum class MandaGestureState {
+    Left, Right, Up, Down, ZoomOut
+}
+
+class MandalartState(
+    private val scope: CoroutineScope
+) {
+    var currentPosition by mutableIntStateOf(-1)
+    var mandaSize by mutableStateOf(Size.Zero)
+    var isZoom by mutableStateOf(false)
+    var direction by mutableStateOf(MandaGestureState.Down)
+
+    private val _scale = Animatable(1f)
+    val scale: Float get() = _scale.value
+
+    private val _translationX = Animatable(0f)
+    val translationX: Float get() = _translationX.value
+
+    private val _translationY = Animatable(0f)
+    val translationY: Float get() = _translationY.value
+
+    private val springSpec = spring<Float>(
+        dampingRatio = 0.8f,
+        stiffness = 1600f
+    )
     val gestureAccuracy = 100f
 
-    var currentPosition by remember { mutableIntStateOf(0) }
-    var mandaSize by remember { mutableStateOf(Size.Zero) }
+    var offsetX by mutableStateOf(0f)
+    var offsetY by mutableStateOf(0f)
 
-    // 화면 확대 (확대 3f, 축소 1f)
-    var scaleX by remember { mutableFloatStateOf(1f) }
-    var scaleY by remember { mutableFloatStateOf(1f) }
+    fun zoomTo(index: Int) {
+        isZoom = true
+        currentPosition = index
+        val targetX = (1 - (index % 3)) * mandaSize.width
+        val targetY = (1 - (index / 3)) * mandaSize.height
 
-    // 화면 이동
-    var translateX by remember { mutableFloatStateOf(0f) }
-    var translateY by remember { mutableFloatStateOf(0f) }
+        scope.launch {
+            launch { _scale.animateTo(3f, springSpec) }
+            launch { _translationX.animateTo(targetX, springSpec) }
+            launch { _translationY.animateTo(targetY, springSpec) }
+        }
+    }
 
-    val animatedScaleX by animateFloatAsState(
-        targetValue = scaleX,
-        animationSpec = spring(
-            dampingRatio = dampingRatio,
-            stiffness = stiffness
-        ), label = ""
-    )
-    val animatedScaleY by animateFloatAsState(
-        targetValue = scaleY,
-        animationSpec = spring(
-            dampingRatio = dampingRatio,
-            stiffness = stiffness
-        ), label = ""
-    )
-    val animatedTranslateX by animateFloatAsState(
-        targetValue = translateX,
-        label = "",
-    )
-    val animatedTranslateY by animateFloatAsState(
-        targetValue = translateY,
-        label = "",
-    )
+    fun dragStart(dragAmount: Offset) {
+        val (x, y) = dragAmount
+        if (abs(x) > abs(y)) {
+            when {
+                x > 0 -> {
+                    offsetX += x
+                    direction = MandaGestureState.Left
+                }
+
+                x < 0 -> {
+                    offsetX += x
+                    direction = MandaGestureState.Right
+                }
+            }
+        } else {
+            when {
+                y > 0 -> {
+                    offsetY += y
+                    direction = MandaGestureState.Up
+                }
+
+                y < 0 -> {
+                    offsetY += y
+                    direction = MandaGestureState.Down
+                }
+            }
+        }
+    }
+
+    fun dragEnd() {
+        scope.launch {
+            when (direction) {
+                MandaGestureState.Left -> {
+                    if (offsetX > gestureAccuracy && translationX < mandaSize.width) {
+                        _translationX.animateTo(translationX + mandaSize.width, springSpec)
+                        currentPosition -= 1
+                    }
+                }
+
+                MandaGestureState.Right -> {
+                    if (offsetX < -gestureAccuracy && translationX > -mandaSize.width) {
+                        _translationX.animateTo(translationX - mandaSize.width, springSpec)
+                        currentPosition += 1
+                    }
+                }
+
+                MandaGestureState.Up -> {
+                    if (offsetY > gestureAccuracy && translationY < mandaSize.height) {
+                        _translationY.animateTo(translationY + mandaSize.height, springSpec)
+                        currentPosition -= 3
+                    }
+                }
+
+                MandaGestureState.Down -> {
+                    if (offsetY < -gestureAccuracy && translationY > -mandaSize.height) {
+                        _translationY.animateTo(translationY - mandaSize.height)
+                        currentPosition += 3
+                    }
+                }
+
+                MandaGestureState.ZoomOut -> {}
+            }
+        }
+        offsetX = 0f
+        offsetY = 0f
+    }
+
+    fun reset() {
+        isZoom = false
+        currentPosition = -1
+        scope.launch {
+            launch { _scale.animateTo(1f, springSpec) }
+            launch { _translationX.animateTo(0f, springSpec) }
+            launch { _translationY.animateTo(0f, springSpec) }
+        }
+    }
+}
+
+@Composable
+fun rememberMandalartState(
+    scope: CoroutineScope = rememberCoroutineScope()
+): MandalartState {
+    return remember { MandalartState(scope) }
+}
+
+@Composable
+fun MandaScreen(modifier: Modifier = Modifier) {
+
+    val mandaState = rememberMandalartState()
 
     Box(
         contentAlignment = Alignment.BottomEnd
@@ -109,63 +197,33 @@ fun MandaScreen(modifier: Modifier = Modifier) {
         Column (
             modifier = modifier
                 .onGloballyPositioned {
-                    mandaSize = it.size.toSize()
+                    mandaState.mandaSize = it.size.toSize()
                 },
             verticalArrangement = Arrangement.Center
         ) {
             MandaGrid(
                 modifier = Modifier
-                    .graphicsLayer(
-                        scaleX = animatedScaleX,
-                        scaleY = animatedScaleY,
-                        translationX = animatedTranslateX,
-                        translationY = animatedTranslateY,
-                    ),
-                onChangePosition = {
-                    currentPosition = it
-                    Log.e("TAG", "posi : $currentPosition",)
-                    when(it) {
-                        0 -> {
-                            scaleX = 3f
-                            scaleY = 3f
-                            translateX = mandaSize.width
-                            translateY = mandaSize.height
-                        }
-                        1 -> {
-                            scaleX = 3f
-                            scaleY = 3f
-                        }
-                        2 -> {
-                            scaleX = 3f
-                            scaleY = 3f
-                        }
-                        3 -> {
-                            scaleX = 3f
-                            scaleY = 3f
-                        }
-                        4 -> {
-                            scaleX = 3f
-                            scaleY = 3f
-                        }
-                        5 -> {
-                            scaleX = 3f
-                            scaleY = 3f
-                        }
-                        6 -> {
-                            scaleX = 3f
-                            scaleY = 3f
-                        }
-                        7 -> {
-                            scaleX = 3f
-                            scaleY = 3f
-                        }
-                        8 -> {
-                            scaleX = 3f
-                            scaleY = 3f
-                            translateX = -mandaSize.width
-                            translateY = -mandaSize.height
+                    .pointerInput(mandaState.isZoom) {
+                        if (mandaState.isZoom) {
+                            detectDragGestures(
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    mandaState.dragStart(dragAmount)
+                                },
+                                onDragEnd = {
+                                    mandaState.dragEnd()
+                                }
+                            )
                         }
                     }
+                    .graphicsLayer(
+                        scaleX = mandaState.scale,
+                        scaleY = mandaState.scale,
+                        translationX = mandaState.translationX,
+                        translationY = mandaState.translationY,
+                    ),
+                onChangePosition = { index ->
+                    mandaState.zoomTo(index)
                 }
             )
         }
@@ -174,10 +232,7 @@ fun MandaScreen(modifier: Modifier = Modifier) {
                 .size(24.dp)
                 .background(Color.Blue)
                 .clickable {
-                    scaleX = 1f
-                    scaleY = 1f
-                    translateX = 0f
-                    translateY = 0f
+                    mandaState.reset()
                 },
         ) {
             Icon(
