@@ -1,6 +1,7 @@
 package com.blue.test_manda
 
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -25,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -85,8 +87,8 @@ class MandalartState(
     )
     val gestureAccuracy = 100f
 
-    var offsetX by mutableStateOf(0f)
-    var offsetY by mutableStateOf(0f)
+    var offsetX by mutableFloatStateOf(0f)
+    var offsetY by mutableFloatStateOf(0f)
 
     fun zoomTo(index: Int) {
         isZoom = true
@@ -128,6 +130,8 @@ class MandalartState(
                 }
             }
         }
+
+        Log.e("TAG", "dragStart: $direction / offsetX : $offsetX / offsetY : $offsetY", )
     }
 
     fun dragEnd() {
@@ -163,9 +167,9 @@ class MandalartState(
 
                 MandaGestureState.ZoomOut -> {}
             }
+            offsetX = 0f
+            offsetY = 0f
         }
-        offsetX = 0f
-        offsetY = 0f
     }
 
     fun reset() {
